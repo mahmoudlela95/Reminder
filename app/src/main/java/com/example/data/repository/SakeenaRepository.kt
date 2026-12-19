@@ -18,6 +18,9 @@ import com.example.data.preferences.UserPreferencesRepository
 import com.example.data.remote.QuranApiService
 import com.example.data.seed.AthkarSeedData
 import com.example.data.seed.SurahSeedData
+import com.example.data.model.QuranReadingMode
+import com.example.data.mushaf.MushafPageCache
+import com.example.data.seed.MushafPageMap
 import com.example.notifications.ReminderScheduler
 import com.example.ui.i18n.AppLanguage
 import com.example.ui.theme.ThemeMode
@@ -35,6 +38,7 @@ class SakeenaRepository(
     private val quranApi: QuranApiService,
     val audioManager: AudioPlayerManager
 ) {
+    val mushafPageCache = MushafPageCache(context)
     val userPreferences: Flow<UserPreferences> = preferencesRepository.preferencesFlow
     val allSurahs: Flow<List<SurahEntity>> = dao.observeAllSurahs()
     val bookmarkedAyahs: Flow<List<AyahEntity>> = dao.observeBookmarkedAyahs()
@@ -58,6 +62,8 @@ class SakeenaRepository(
 
     fun observeSurah(surahNumber: Int): Flow<SurahEntity?> = dao.observeSurah(surahNumber)
     fun observeAyahs(surahNumber: Int): Flow<List<AyahEntity>> = dao.observeAyahsForSurah(surahNumber)
+    fun observeAyahsForSurahs(surahNumbers: List<Int>): Flow<List<AyahEntity>> =
+        dao.observeAyahsForSurahs(surahNumbers)
     fun observeReadingSince(fromDateKey: String): Flow<List<DailyReadingAggregate>> =
         dao.observeReadingAggregatesSince(fromDateKey)
     fun observeAthkarSince(fromDateKey: String): Flow<List<DailyAthkarAggregate>> =
@@ -88,6 +94,51 @@ class SakeenaRepository(
                 Result.success(Unit)
             } else {
                 Result.failure(Exception("Unexpected surah response."))
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * Returns the exact ordered list of (surahNumber, numberInSurah) keys on a standard 604-page
+     * Madinah Mushaf page, caching the mapping offline and inserting missing ayah texts non-destructively.
+     */
+    suspend fun fetchMushafPageAyahKeys(page: Int): Result<List<Pair<Int, Int>>> = withContext(Dispatchers.IO) {
+        val safePage = page.coerceIn(1, MushafPageMap.TOTAL_PAGES)
+        val metaDir = java.io.File(context.filesDir, "mushaf_pages/meta").apply { mkdirs() }
+        val metaFile = java.io.File(metaDir, "p$safePage.txt")
+        if (metaFile.exists() && metaFile.length() > 0L) {
+            val cachedKeys = metaFile.readLines()
+                .mapNotNull { line ->
+                    val parts = line.split(":")
+                    val s = parts.getOrNull(0)?.toIntOrNull()
+                    val a = parts.getOrNull(1)?.toIntOrNull()
+                    if (s != null && a != null) s to a else null
+                }
+            if (cachedKeys.isNotEmpty()) {
+                return@withContext Result.success(cachedKeys)
+            }
+        }
+
+        try {
+            val response = quranApi.getMushafPage(safePage)
+            val ayahs = response.data.ayahs
+            if (ayahs.isNotEmpty()) {
+                val entities = ayahs.map { dto ->
+                    AyahEntity(
+                        surahNumber = dto.surah.number,
+                        numberInSurah = dto.numberInSurah,
+                        textArabic = dto.text.trim(),
+                        translationEnglish = ""
+                    )
+                }
+                dao.insertAyahsIfMissing(entities)
+                val keys = ayahs.map { it.surah.number to it.numberInSurah }
+                metaFile.writeText(keys.joinToString("\n") { "${it.first}:${it.second}" })
+                Result.success(keys)
+            } else {
+                Result.failure(Exception("Empty Mushaf page response."))
             }
         } catch (e: Exception) {
             Result.failure(e)
@@ -132,6 +183,47 @@ class SakeenaRepository(
                 ayahsRead = ayahCount,
                 pagesRead = estimatedPages,
                 minutesSpent = estimatedMinutes
+            )
+        )
+    }
+
+    suspend fun logPageAyahsRead(surahNumber: Int, ayahs: List<AyahEntity>): Int {
+        if (ayahs.isEmpty()) return 0
+        val unread = ayahs.filter { !it.isRead }
+        val lastAyahNum = ayahs.maxOf { it.numberInSurah }
+        ayahs.forEach { ayah ->
+            if (!ayah.isRead) {
+                dao.setAyahRead(surahNumber, ayah.numberInSurah, true)
+            }
+        }
+        dao.updateSurahLastReadAyah(surahNumber, lastAyahNum)
+        preferencesRepository.setLastRead(surahNumber, ayahs.first().numberInSurah)
+        if (unread.isNotEmpty()) {
+            dao.insertReadingLog(
+                ReadingLogEntity(
+                    dateKey = todayKey(),
+                    surahNumber = surahNumber,
+                    ayahsRead = unread.size,
+                    pagesRead = 1f,
+                    minutesSpent = (unread.size / 6).coerceAtLeast(1)
+                )
+            )
+        }
+        return unread.size
+    }
+
+    suspend fun logStandardMushafPageRead(page: Int) {
+        val safePage = page.coerceIn(1, MushafPageMap.TOTAL_PAGES)
+        val surahNum = MushafPageMap.primarySurahForPage(safePage)
+        preferencesRepository.setLastMushafPage(safePage)
+        preferencesRepository.setLastRead(surahNum, 1)
+        dao.insertReadingLog(
+            ReadingLogEntity(
+                dateKey = todayKey(),
+                surahNumber = surahNum,
+                ayahsRead = 15,
+                pagesRead = 1f,
+                minutesSpent = 2
             )
         )
     }
@@ -259,6 +351,8 @@ class SakeenaRepository(
     suspend fun setDailyAthkarGoal(goal: Int) = preferencesRepository.setDailyAthkarGoal(goal)
     suspend fun setSelectedReciter(id: String) = preferencesRepository.setSelectedReciter(id)
     suspend fun setHapticEnabled(enabled: Boolean) = preferencesRepository.setHapticEnabled(enabled)
+    suspend fun setQuranReadingMode(mode: QuranReadingMode) = preferencesRepository.setQuranReadingMode(mode)
+    suspend fun setLastMushafPage(page: Int) = preferencesRepository.setLastMushafPage(page)
 
     companion object {
         fun dateFormat(): SimpleDateFormat = SimpleDateFormat("yyyy-MM-dd", Locale.US)

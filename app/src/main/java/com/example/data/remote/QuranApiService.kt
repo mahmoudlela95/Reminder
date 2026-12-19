@@ -32,9 +32,40 @@ data class AyahDto(
     val numberInSurah: Int
 )
 
+@JsonClass(generateAdapter = true)
+data class MushafPageResponse(
+    val code: Int,
+    val status: String,
+    val data: MushafPageData
+)
+
+@JsonClass(generateAdapter = true)
+data class MushafPageData(
+    val number: Int,
+    val ayahs: List<MushafPageAyahDto>
+)
+
+@JsonClass(generateAdapter = true)
+data class MushafPageAyahDto(
+    val number: Int,
+    val text: String,
+    val numberInSurah: Int,
+    val surah: MushafPageSurahDto
+)
+
+@JsonClass(generateAdapter = true)
+data class MushafPageSurahDto(
+    val number: Int,
+    val name: String,
+    val englishName: String
+)
+
 interface QuranApiService {
     @GET("surah/{number}/editions/quran-uthmani,en.sahih")
     suspend fun getSurahWithTranslation(@Path("number") number: Int): SurahEditionsResponse
+
+    @GET("page/{page}/quran-uthmani")
+    suspend fun getMushafPage(@Path("page") page: Int): MushafPageResponse
 
     companion object {
         private const val BASE_URL = "https://api.alquran.cloud/v1/"

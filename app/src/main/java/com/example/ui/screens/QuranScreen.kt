@@ -18,6 +18,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.material.icons.rounded.Close
@@ -25,6 +26,7 @@ import androidx.compose.material.icons.rounded.OfflinePin
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -48,8 +50,10 @@ import com.example.audio.AudioPlaybackState
 import com.example.data.local.AudioDownloadEntity
 import com.example.data.local.DownloadStatus
 import com.example.data.local.SurahEntity
+import com.example.data.seed.MushafPageMap
 import com.example.ui.components.OrnateNumberBadge
 import com.example.ui.components.StatusPill
+import com.example.ui.components.toArabicIndicDigits
 import com.example.ui.i18n.AppLanguage
 import com.example.ui.i18n.LocalAppStrings
 import com.example.ui.theme.AmiriFontFamily
@@ -67,7 +71,9 @@ fun QuranScreen(
     surahs: List<SurahEntity>,
     downloads: List<AudioDownloadEntity>,
     selectedReciterId: String,
+    lastMushafPage: Int,
     playbackState: AudioPlaybackState,
+    onOpenMushafPage: (Int) -> Unit,
     onOpenSurah: (Int) -> Unit,
     onToggleSurahBookmark: (SurahEntity) -> Unit,
     onPlaySurah: (SurahEntity) -> Unit,
@@ -122,6 +128,54 @@ fun QuranScreen(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+            Spacer(modifier = Modifier.height(12.dp))
+            val safeLastPage = lastMushafPage.coerceIn(1, MushafPageMap.TOTAL_PAGES)
+            val lastJuz = MushafPageMap.juzForPage(safeLastPage)
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onOpenMushafPage(safeLastPage) }
+                    .testTag("open_standard_mushaf_card")
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.AutoStories,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(28.dp)
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = s.continueMushafTitle,
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                        Text(
+                            text = if (s.language == AppLanguage.ARABIC) {
+                                "متابعة من صفحة ${toArabicIndicDigits(safeLastPage)} • الجزء ${toArabicIndicDigits(lastJuz)}"
+                            } else {
+                                s.continueMushafSubtitle(safeLastPage, lastJuz)
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    FilledTonalButton(
+                        onClick = { onOpenMushafPage(safeLastPage) },
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
+                    ) {
+                        Text(s.openMushafButton)
+                    }
+                }
+            }
             Spacer(modifier = Modifier.height(12.dp))
             OutlinedTextField(
                 value = query,
@@ -250,8 +304,13 @@ fun QuranScreen(
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                                     ) {
+                                        val startPage = MushafPageMap.startPageForSurah(surah.number)
                                         Text(
-                                            text = "${s.revelationLabel(surah.revelationType)} · ${s.versesCount(surah.ayahCount)}",
+                                            text = if (s.language == AppLanguage.ARABIC) {
+                                                "${s.revelationLabel(surah.revelationType)} · ${s.versesCount(surah.ayahCount)} · ص ${toArabicIndicDigits(startPage)}"
+                                            } else {
+                                                "${s.revelationLabel(surah.revelationType)} · ${s.versesCount(surah.ayahCount)} · p.$startPage"
+                                            },
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )

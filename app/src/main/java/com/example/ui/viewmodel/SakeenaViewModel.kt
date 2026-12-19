@@ -12,10 +12,13 @@ import com.example.data.local.SurahEntity
 import com.example.data.model.AppDestination
 import com.example.data.model.ChartPoint
 import com.example.data.model.DashboardPeriod
+import com.example.data.model.QuranReadingMode
 import com.example.data.model.SubScreen
+import com.example.data.mushaf.MushafPageCache
 import com.example.data.preferences.UserPreferences
 import com.example.data.repository.SakeenaRepository
 import com.example.data.seed.AthkarSeedData
+import com.example.data.seed.MushafPageMap
 import com.example.ui.i18n.AppLanguage
 import com.example.ui.i18n.stringsFor
 import com.example.ui.theme.ThemeMode
@@ -112,6 +115,7 @@ class SakeenaViewModel(
     )
 
     val playbackState: StateFlow<AudioPlaybackState> = repository.audioManager.playbackState
+    val mushafPageCache: MushafPageCache = repository.mushafPageCache
 
     val todayThikrCounts: StateFlow<Map<String, Int>> = repository.observeThikrCountsForToday()
         .combine(MutableStateFlow(Unit)) { list, _ ->
@@ -249,6 +253,29 @@ class SakeenaViewModel(
             initialValue = ReaderUiState()
         )
 
+    private val activeMushafPageKeys = MutableStateFlow<List<Pair<Int, Int>>>(emptyList())
+    private val _mushafPageAyahsLoading = MutableStateFlow(false)
+    val mushafPageAyahsLoading: StateFlow<Boolean> = _mushafPageAyahsLoading.asStateFlow()
+
+    val mushafPageAyahs: StateFlow<List<AyahEntity>> = activeMushafPageKeys
+        .flatMapLatest { keys ->
+            if (keys.isEmpty()) {
+                flowOf(emptyList())
+            } else {
+                val surahNums = keys.map { it.first }.distinct()
+                val keySet = keys.toSet()
+                val orderMap = keys.withIndex().associate { (idx, pair) -> pair to idx }
+                repository.observeAyahsForSurahs(surahNums).combine(MutableStateFlow(Unit)) { list, _ ->
+                    list.filter { (it.surahNumber to it.numberInSurah) in keySet }
+                        .sortedBy { orderMap[it.surahNumber to it.numberInSurah] ?: Int.MAX_VALUE }
+                }
+            }
+        }.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptyList()
+        )
+
     init {
         viewModelScope.launch {
             repository.ensureSeeded()
@@ -263,8 +290,69 @@ class SakeenaViewModel(
 
     fun openSurahReader(surahNumber: Int) {
         selectedReaderSurahNumber.value = surahNumber
-        _activeSubScreen.value = SubScreen.QuranReader(surahNumber)
+        val page = MushafPageMap.startPageForSurah(surahNumber)
+        _activeSubScreen.value = SubScreen.QuranReader(surahNumber = surahNumber, initialMushafPage = page)
         loadSurahIfNeeded(surahNumber)
+    }
+
+    fun openMushafAtPage(page: Int) {
+        val safePage = page.coerceIn(1, MushafPageMap.TOTAL_PAGES)
+        val surahNumber = MushafPageMap.primarySurahForPage(safePage)
+        selectedReaderSurahNumber.value = surahNumber
+        _activeSubScreen.value = SubScreen.QuranReader(surahNumber = surahNumber, initialMushafPage = safePage)
+        viewModelScope.launch {
+            repository.setQuranReadingMode(QuranReadingMode.PAGE)
+            repository.setLastMushafPage(safePage)
+        }
+        loadSurahIfNeeded(surahNumber)
+    }
+
+    fun setLastMushafPage(page: Int) {
+        val safePage = page.coerceIn(1, MushafPageMap.TOTAL_PAGES)
+        val surahNum = MushafPageMap.primarySurahForPage(safePage)
+        if (selectedReaderSurahNumber.value != surahNum) {
+            selectedReaderSurahNumber.value = surahNum
+            loadSurahIfNeeded(surahNum)
+        }
+        viewModelScope.launch { repository.setLastMushafPage(safePage) }
+    }
+
+    fun loadAyahsForMushafPage(page: Int) {
+        val safePage = page.coerceIn(1, MushafPageMap.TOTAL_PAGES)
+        viewModelScope.launch {
+            _mushafPageAyahsLoading.value = true
+            val result = repository.fetchMushafPageAyahKeys(safePage)
+            result.onSuccess { keys ->
+                activeMushafPageKeys.value = keys
+            }
+            _mushafPageAyahsLoading.value = false
+        }
+    }
+
+    fun markMushafPageAyahsAllRead(page: Int, ayahs: List<AyahEntity>) {
+        viewModelScope.launch {
+            val unread = ayahs.filter { !it.isRead }
+            if (unread.isNotEmpty()) {
+                val grouped = unread.groupBy { it.surahNumber }
+                grouped.forEach { (surahNum, list) ->
+                    repository.logPageAyahsRead(surahNum, list)
+                }
+                val s = stringsFor(preferences.value.appLanguage)
+                _toastEvents.tryEmit(s.toastPageLogged(unread.size))
+            } else {
+                repository.logStandardMushafPageRead(page)
+                val s = stringsFor(preferences.value.appLanguage)
+                _toastEvents.tryEmit(s.toastMushafPageLogged(page))
+            }
+        }
+    }
+
+    fun logStandardMushafPageRead(page: Int) {
+        viewModelScope.launch {
+            repository.logStandardMushafPageRead(page)
+            val s = stringsFor(preferences.value.appLanguage)
+            _toastEvents.tryEmit(s.toastMushafPageLogged(page))
+        }
     }
 
     fun openAthkarSession(categoryId: String) {
@@ -315,6 +403,16 @@ class SakeenaViewModel(
             val s = stringsFor(preferences.value.appLanguage)
             val surahLabel = if (preferences.value.appLanguage == AppLanguage.ARABIC) surah.nameArabic else surah.nameEnglish
             _toastEvents.tryEmit(s.toastSurahLogged(surah.ayahCount, surahLabel))
+        }
+    }
+
+    fun markMushafPageRead(surahNumber: Int, pageAyahs: List<AyahEntity>) {
+        viewModelScope.launch {
+            val logged = repository.logPageAyahsRead(surahNumber, pageAyahs)
+            if (logged > 0) {
+                val s = stringsFor(preferences.value.appLanguage)
+                _toastEvents.tryEmit(s.toastPageLogged(logged))
+            }
         }
     }
 
@@ -439,6 +537,10 @@ class SakeenaViewModel(
 
     fun setHapticEnabled(enabled: Boolean) {
         viewModelScope.launch { repository.setHapticEnabled(enabled) }
+    }
+
+    fun setQuranReadingMode(mode: QuranReadingMode) {
+        viewModelScope.launch { repository.setQuranReadingMode(mode) }
     }
 
     fun saveReminder(reminder: ReminderEntity) {

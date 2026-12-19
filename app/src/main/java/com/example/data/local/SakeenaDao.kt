@@ -50,11 +50,17 @@ interface SakeenaDao {
     @Query("SELECT * FROM ayahs WHERE surahNumber = :surahNumber ORDER BY numberInSurah ASC")
     fun observeAyahsForSurah(surahNumber: Int): Flow<List<AyahEntity>>
 
+    @Query("SELECT * FROM ayahs WHERE surahNumber IN (:surahNumbers) ORDER BY surahNumber ASC, numberInSurah ASC")
+    fun observeAyahsForSurahs(surahNumbers: List<Int>): Flow<List<AyahEntity>>
+
     @Query("SELECT COUNT(*) FROM ayahs WHERE surahNumber = :surahNumber")
     suspend fun getAyahCountForSurah(surahNumber: Int): Int
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertAyahs(ayahs: List<AyahEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertAyahsIfMissing(ayahs: List<AyahEntity>)
 
     @Query("UPDATE ayahs SET isBookmarked = :bookmarked WHERE surahNumber = :surahNumber AND numberInSurah = :ayahNumber")
     suspend fun setAyahBookmarked(surahNumber: Int, ayahNumber: Int, bookmarked: Boolean)

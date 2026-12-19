@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.example.data.model.QuranReadingMode
 import com.example.ui.i18n.AppLanguage
 import com.example.ui.theme.ThemeMode
 import kotlinx.coroutines.flow.Flow
@@ -26,7 +27,9 @@ data class UserPreferences(
     val selectedReciterId: String = "ar.alafasy",
     val lastReadSurahNumber: Int = 1,
     val lastReadAyahNumber: Int = 1,
-    val hapticFeedbackEnabled: Boolean = true
+    val hapticFeedbackEnabled: Boolean = true,
+    val quranReadingMode: QuranReadingMode = QuranReadingMode.PAGE,
+    val lastMushafPage: Int = 1
 )
 
 class UserPreferencesRepository(private val context: Context) {
@@ -44,12 +47,16 @@ class UserPreferencesRepository(private val context: Context) {
         val LAST_READ_SURAH = intPreferencesKey("last_read_surah")
         val LAST_READ_AYAH = intPreferencesKey("last_read_ayah")
         val HAPTIC_ENABLED = booleanPreferencesKey("haptic_enabled")
+        val QURAN_READING_MODE = stringPreferencesKey("quran_reading_mode")
+        val LAST_MUSHAF_PAGE = intPreferencesKey("last_mushaf_page")
     }
 
     val preferencesFlow: Flow<UserPreferences> = context.dataStore.data.map { prefs ->
         val themeStr = prefs[Keys.THEME_MODE] ?: ThemeMode.SYSTEM.name
         val themeMode = runCatching { ThemeMode.valueOf(themeStr) }.getOrDefault(ThemeMode.SYSTEM)
         val appLanguage = AppLanguage.fromCode(prefs[Keys.APP_LANGUAGE])
+        val readingModeStr = prefs[Keys.QURAN_READING_MODE] ?: QuranReadingMode.PAGE.name
+        val quranReadingMode = runCatching { QuranReadingMode.valueOf(readingModeStr) }.getOrDefault(QuranReadingMode.PAGE)
         UserPreferences(
             themeMode = themeMode,
             appLanguage = appLanguage,
@@ -62,7 +69,9 @@ class UserPreferencesRepository(private val context: Context) {
             selectedReciterId = prefs[Keys.SELECTED_RECITER] ?: "ar.alafasy",
             lastReadSurahNumber = prefs[Keys.LAST_READ_SURAH] ?: 1,
             lastReadAyahNumber = prefs[Keys.LAST_READ_AYAH] ?: 1,
-            hapticFeedbackEnabled = prefs[Keys.HAPTIC_ENABLED] ?: true
+            hapticFeedbackEnabled = prefs[Keys.HAPTIC_ENABLED] ?: true,
+            quranReadingMode = quranReadingMode,
+            lastMushafPage = (prefs[Keys.LAST_MUSHAF_PAGE] ?: 1).coerceIn(1, 604)
         )
     }
 
@@ -111,5 +120,13 @@ class UserPreferencesRepository(private val context: Context) {
 
     suspend fun setHapticEnabled(enabled: Boolean) {
         context.dataStore.edit { it[Keys.HAPTIC_ENABLED] = enabled }
+    }
+
+    suspend fun setQuranReadingMode(mode: QuranReadingMode) {
+        context.dataStore.edit { it[Keys.QURAN_READING_MODE] = mode.name }
+    }
+
+    suspend fun setLastMushafPage(page: Int) {
+        context.dataStore.edit { it[Keys.LAST_MUSHAF_PAGE] = page.coerceIn(1, 604) }
     }
 }

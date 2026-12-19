@@ -48,6 +48,12 @@ enum class AppDestination {
 }
 
 sealed interface SubScreen {
-    data class QuranReader(val surahNumber: Int) : SubScreen
+    data class QuranReader(val surahNumber: Int, val initialMushafPage: Int? = null) : SubScreen
     data class AthkarSession(val categoryId: String) : SubScreen
 }
+
+enum class QuranReadingMode {
+    PAGE,
+    VERSES
+}
+

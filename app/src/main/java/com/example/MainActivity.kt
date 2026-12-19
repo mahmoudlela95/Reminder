@@ -4,6 +4,7 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -63,7 +64,9 @@ import com.example.ui.screens.DashboardScreen
 import com.example.ui.screens.QuranReaderScreen
 import com.example.ui.screens.QuranScreen
 import com.example.ui.screens.SettingsScreen
+import com.example.data.seed.MushafPageMap
 import com.example.ui.theme.SakeenaTheme
+import com.example.ui.theme.ThemeMode
 import com.example.ui.viewmodel.SakeenaViewModel
 
 private data class NavTab(
@@ -108,6 +111,8 @@ private fun SakeenaRootApp(viewModel: SakeenaViewModel) {
     val playbackState by viewModel.playbackState.collectAsStateWithLifecycle()
     val todayThikrCounts by viewModel.todayThikrCounts.collectAsStateWithLifecycle()
     val storageBytes by viewModel.storageBytes.collectAsStateWithLifecycle()
+    val mushafPageAyahs by viewModel.mushafPageAyahs.collectAsStateWithLifecycle()
+    val mushafPageAyahsLoading by viewModel.mushafPageAyahsLoading.collectAsStateWithLifecycle()
 
     val snackbarHostState = remember { SnackbarHostState() }
     val appStrings = remember(prefs.appLanguage) { stringsFor(prefs.appLanguage) }
@@ -128,6 +133,11 @@ private fun SakeenaRootApp(viewModel: SakeenaViewModel) {
             warmNightTint = prefs.warmNightTint,
             language = prefs.appLanguage
         ) {
+            val isDarkTheme = when (prefs.themeMode) {
+                ThemeMode.SYSTEM -> isSystemInDarkTheme()
+                ThemeMode.LIGHT -> false
+                ThemeMode.DARK -> true
+            }
             BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
                 val isWideScreen = maxWidth >= 600.dp
 
@@ -223,8 +233,16 @@ private fun SakeenaRootApp(viewModel: SakeenaViewModel) {
                                             it.reciterId == prefs.selectedReciterId &&
                                                 it.surahNumber == currentSub.surahNumber
                                         }
+                                        val startPage = currentSub.initialMushafPage
+                                            ?: MushafPageMap.startPageForSurah(currentSub.surahNumber)
                                         QuranReaderScreen(
                                             state = readerState,
+                                            surahs = surahs,
+                                            mushafPageAyahs = mushafPageAyahs,
+                                            isMushafPageAyahsLoading = mushafPageAyahsLoading,
+                                            initialMushafPage = startPage,
+                                            mushafPageCache = viewModel.mushafPageCache,
+                                            isDarkTheme = isDarkTheme,
                                             preferences = prefs,
                                             audioDownload = dl,
                                             playbackState = playbackState,
@@ -234,8 +252,14 @@ private fun SakeenaRootApp(viewModel: SakeenaViewModel) {
                                             onToggleAyahBookmark = viewModel::toggleAyahBookmark,
                                             onMarkAyahRead = viewModel::markAyahRead,
                                             onMarkSurahRead = viewModel::markEntireSurahRead,
+                                            onMushafPageChanged = viewModel::setLastMushafPage,
+                                            onRequestMushafPageAyahs = viewModel::loadAyahsForMushafPage,
+                                            onMarkAllPageAyahsRead = viewModel::markMushafPageAyahsAllRead,
+                                            onLogMushafPageRead = viewModel::logStandardMushafPageRead,
+                                            onSwitchToVersesFromPage = viewModel::openSurahReader,
                                             onPlaySurah = { viewModel.playOrToggleSurahAudio(it) },
                                             onDownloadAudio = { viewModel.downloadRecitation(it) },
+                                            onReadingModeChange = viewModel::setQuranReadingMode,
                                             onArabicFontSizeChange = viewModel::setArabicFontSize,
                                             onToggleTranslation = viewModel::setShowTranslation,
                                             onToggleWarmNightTint = viewModel::setWarmNightTint
@@ -268,7 +292,9 @@ private fun SakeenaRootApp(viewModel: SakeenaViewModel) {
                                                 surahs = surahs,
                                                 downloads = downloads,
                                                 selectedReciterId = prefs.selectedReciterId,
+                                                lastMushafPage = prefs.lastMushafPage,
                                                 playbackState = playbackState,
+                                                onOpenMushafPage = viewModel::openMushafAtPage,
                                                 onOpenSurah = viewModel::openSurahReader,
                                                 onToggleSurahBookmark = viewModel::toggleSurahBookmark,
                                                 onPlaySurah = { viewModel.playOrToggleSurahAudio(it) }
