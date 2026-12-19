@@ -1,0 +1,6 @@
+{
+  "name": "Sakeena",
+  "description": "Calm Quran and Athkar reader with daily, weekly, and monthly dashboard, offline audio recitations, customizable reminders, and night-friendly dark mode.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
