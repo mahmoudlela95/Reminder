@@ -13,25 +13,31 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.automirrored.rounded.FormatListBulleted
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -43,6 +49,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.preferences.UserPreferences
@@ -67,8 +74,10 @@ fun AthkarSessionScreen(
     val category = remember(categoryId) {
         AthkarSeedData.categories.find { it.id == categoryId } ?: AthkarSeedData.categories.first()
     }
-    var currentIndex by remember { mutableIntStateOf(0) }
-    val item = category.items[currentIndex]
+    var currentIndex by remember(categoryId) { mutableIntStateOf(0) }
+    var showIndexSheet by remember { mutableStateOf(false) }
+    val safeIndex = currentIndex.coerceIn(0, (category.items.size - 1).coerceAtLeast(0))
+    val item = category.items[safeIndex]
     val loggedForItem = todayThikrCounts[item.id] ?: 0
     val isCompleted = loggedForItem >= item.targetCount
     val haptics = LocalHapticFeedback.current
@@ -86,7 +95,7 @@ fun AthkarSessionScreen(
                         style = MaterialTheme.typography.titleLarge
                     )
                     Text(
-                        text = "${currentIndex + 1} ${s.ofWord} ${category.items.size}",
+                        text = "${safeIndex + 1} ${s.ofWord} ${category.items.size}",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -100,13 +109,24 @@ fun AthkarSessionScreen(
                     Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = null)
                 }
             },
+            actions = {
+                IconButton(
+                    onClick = { showIndexSheet = true },
+                    modifier = Modifier.testTag("athkar_session_list_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.FormatListBulleted,
+                        contentDescription = s.categoryTitle(category.id, category.title)
+                    )
+                }
+            },
             colors = TopAppBarDefaults.topAppBarColors(
                 containerColor = MaterialTheme.colorScheme.background
             )
         )
 
         LinearProgressIndicator(
-            progress = { (currentIndex + 1).toFloat() / category.items.size },
+            progress = { (safeIndex + 1).toFloat() / category.items.size },
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp)
@@ -216,8 +236,8 @@ fun AthkarSessionScreen(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 IconButton(
-                    onClick = { if (currentIndex > 0) currentIndex-- },
-                    enabled = currentIndex > 0
+                    onClick = { if (safeIndex > 0) currentIndex = safeIndex - 1 },
+                    enabled = safeIndex > 0
                 ) {
                     Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = null)
                 }
@@ -237,8 +257,8 @@ fun AthkarSessionScreen(
                                     else HapticFeedbackType.TextHandleMove
                                 )
                             }
-                            if (loggedForItem + 1 == item.targetCount && currentIndex < category.items.lastIndex) {
-                                currentIndex++
+                            if (loggedForItem + 1 == item.targetCount && safeIndex < category.items.lastIndex) {
+                                currentIndex = safeIndex + 1
                             }
                         }
                         .testTag("athkar_session_tap_button")
@@ -270,10 +290,101 @@ fun AthkarSessionScreen(
                 }
 
                 IconButton(
-                    onClick = { if (currentIndex < category.items.lastIndex) currentIndex++ },
-                    enabled = currentIndex < category.items.lastIndex
+                    onClick = { if (safeIndex < category.items.lastIndex) currentIndex = safeIndex + 1 },
+                    enabled = safeIndex < category.items.lastIndex
                 ) {
                     Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = null)
+                }
+            }
+        }
+    }
+
+    if (showIndexSheet) {
+        ModalBottomSheet(
+            onDismissRequest = { showIndexSheet = false },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+                    .padding(bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    text = "${s.categoryTitle(category.id, category.title)} (${category.items.size})",
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    modifier = Modifier.padding(bottom = 4.dp)
+                )
+                LazyColumn(
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    itemsIndexed(category.items, key = { _, it -> it.id }) { idx, thikr ->
+                        val count = todayThikrCounts[thikr.id] ?: 0
+                        val done = count >= thikr.targetCount
+                        val selected = idx == safeIndex
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = when {
+                                selected -> MaterialTheme.colorScheme.primaryContainer
+                                done -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f)
+                                else -> MaterialTheme.colorScheme.surfaceContainer
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    currentIndex = idx
+                                    showIndexSheet = false
+                                }
+                                .testTag("athkar_sheet_item_${thikr.id}")
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Text(
+                                    text = "${idx + 1}",
+                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                    color = if (selected) {
+                                        MaterialTheme.colorScheme.onPrimaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.primary
+                                    }
+                                )
+                                Text(
+                                    text = thikr.arabic,
+                                    fontFamily = AmiriFontFamily,
+                                    fontSize = 18.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    style = MaterialTheme.typography.bodyLarge.copy(
+                                        textDirection = TextDirection.Rtl
+                                    ),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                if (done) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.CheckCircle,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                } else {
+                                    Text(
+                                        text = "$count/${thikr.targetCount}",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
